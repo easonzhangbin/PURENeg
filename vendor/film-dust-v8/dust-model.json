@@ -1,0 +1,40 @@
+{
+  "format": "rawmakase-film-dust-pack",
+  "format_version": 1,
+  "id": "r35-balanced-v8",
+  "version": "1",
+  "model": {
+    "file": "model.onnx",
+    "size_bytes": 12251351,
+    "sha256": "cc800dc64b43312a8f31e89368c708805136e2b28443da5add10ab5d4a4581d2"
+  },
+  "input": {
+    "name": "rgb",
+    "channels": 3
+  },
+  "output": {
+    "name": "confidence",
+    "channels": 1
+  },
+  "preprocessing": {
+    "name": "scanner-rgb-transmission",
+    "version": 1
+  },
+  "tiling": {
+    "tile": 512,
+    "overlap": 64
+  },
+  "opset": 17,
+  "training": {
+    "architecture": "v7 with averaged r30 and r29fold2 colour decoder weights",
+    "base_model": "r26-dual-v7",
+    "checkpoint_sha256": "9c92acb2a5fd31ebdd9c78963927de2ee89fb09cfb63f354f2a202a3bb1adb93",
+    "branch_steps": [
+      600,
+      800
+    ],
+    "crop": 256,
+    "supervision": "36 ColorNeg frames and 64 Plustek training frames, synthetic defects, manual erase feedback on one half-frame, hard negatives and teacher targets.",
+    "status": "Release v0.8.0. No infrared input required at inference."
+  }
+}

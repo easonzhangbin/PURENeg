@@ -219,7 +219,9 @@ async function prepareReview({ inputPath, sourceName, outputRoot, context = 'fil
     }
     const assets = {};
     const assetFiles = { source: sourcePath, cleaned: candidate.paths.cleaned, mask: candidate.paths.mask, report: candidate.paths.report, runs: runsPath };
-    if (captured?.digests.fibreMap && candidate.paths.fibreMap) assetFiles.fibreMap = candidate.paths.fibreMap;
+    for (const name of ['fibreMap', 'dustMap']) {
+      if (captured?.digests[name] && candidate.paths[name]) assetFiles[name] = candidate.paths[name];
+    }
     for (const [name, filename] of Object.entries(assetFiles)) {
       const digest = name === 'runs' ? { size: runs.length, sha256: sha256(runs) } : captured?.digests[name];
       assets[name] = await makeAsset(job, filename, digest);
@@ -454,6 +456,11 @@ async function redetectReview(reviewPath, edits = {}, { dustSensitivity, fiberSe
     ...(fiberSoftness === 1 ? {} : { fiberSoftness }),
   };
   const { sourceName, outputRoot, context, host, assets } = previous.record;
+  const cached = previous.record.stats?.film_dust;
+  if (assets.dustMap && cached?.id === require('./film-dust-v8.cjs').modelID) {
+    settings.cachedV8 = { polarity: cached.polarity, load: () => verifiedAsset(previous, 'dustMap') };
+    if (assets.fibreMap) settings.fibreMap = await verifiedAsset(previous, 'fibreMap');
+  }
   const inputPath = await reviewAssetPath(previous, 'source');
   const result = await prepareReview({ inputPath, sourceName, outputRoot, context, host, cacheRoot: previous.root,
     expectedSource: assets.source, options: settings });

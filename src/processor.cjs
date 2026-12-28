@@ -13,6 +13,7 @@ const { buildFrameProtection } = require('./frame-guard.cjs');
 const { protectSceneStructures } = require('./structure-guard.cjs');
 const { restoreMaskedTwinRails } = require('./seam-tracks.cjs');
 const { capturePhotoLinePaths, photoLineProtections } = require('./scene-lines.cjs');
+const filmDust = require('./film-dust-v8.cjs');
 const UPSTREAM = require('../vendor/film-dust/UPSTREAM.json');
 const DEFECT_TYPES = ['dust', 'scratches', 'fibers'];
 const AVAILABLE_DEFECT_TYPES = [...DEFECT_TYPES, 'patches'];
@@ -221,7 +222,7 @@ function keepFrameMarks(marks, frame, width, height) {
   }
 }
 
-async function processScan(image, options = {}, { reuseInput = false, captureReview = false, modelInputs } = {}) {
+async function processScan(image, options = {}, { reuseInput = false, captureReview = false, modelInputs, getDustMap } = {}) {
   const settings = optionsChecked(options);
   const detectDust = settings.detect.includes('dust'), detectFibers = settings.detect.includes('fibers');
   const detectUpstream = detectDust || detectFibers;
@@ -237,6 +238,12 @@ async function processScan(image, options = {}, { reuseInput = false, captureRev
   cancelled(options.signal);
   const t0 = performance.now();
   const colors = colorCopy(image, C);
+  const infer = async polarity => getDustMap?.(colors, C, polarity);
+  // Explicit polarity can overlap CPU detection. Auto waits for one decision
+  // instead of predicting both versions of a large scan.
+  const earlyMap = getDustMap && detectUpstream && settings.polarity !== 'auto' && options.overlapModels &&
+    !options.conserveMemory ? infer(settings.polarity) : null;
+  earlyMap?.catch(() => {});
   const frame = buildFrameProtection(colors, W, H, C, { relaxed: settings.keepRebate === true });
   const rebate = captureReview && (settings.keepRebate ? frame : buildFrameProtection(colors, W, H, C, { relaxed: true }));
   // The low-memory mode also uses the existing tiled full-resolution repair
@@ -291,6 +298,14 @@ async function processScan(image, options = {}, { reuseInput = false, captureRev
   // all model-dependent refinement are the same when inference runs beside it.
   if (modelInputs) options = { ...options, ...await modelInputs };
   cancelled(options.signal);
+  const dustPolarity = settings.polarity === 'auto' ? (result.stats.polarity?.[0] ?? 'bright') : settings.polarity;
+  let dustMap = null;
+  if (detectUpstream && getDustMap) {
+    onProgress({ fraction: 0.89, message: '核对细尘与纤维置信图' });
+    dustMap = await (earlyMap || infer(dustPolarity));
+    cancelled(options.signal);
+    if (!dustMap) onProgress({ fraction: 0.89, message: 'v8 不可用，继续使用原除尘引擎' });
+  }
   const marks = scale.enlargeMarks(result.marks, k);
   const protectedLines = photoLineProtections(marks, k);
   let twinRailPaths;
@@ -301,6 +316,7 @@ async function processScan(image, options = {}, { reuseInput = false, captureRev
     const extra = await enhanceFibers({ original: colors, repaired, mask, W, H, C, marks,
       polarity: settings.polarity, sensitivity: settings.fiberSensitivity, frame, tick,
       curl: settings.fiberCurl ?? 1, softness: settings.fiberSoftness ?? 1, protectedLines, eyes: options.eyes,
+      dustMap, dustPolarity,
       probability: options.fibreMap?.length === W * H ? options.fibreMap : null });
     extraStats.learned_fibre_map = options.fibreMap?.length === W * H;
     twinRailPaths = extra.twinRailPaths;
@@ -339,6 +355,13 @@ async function processScan(image, options = {}, { reuseInput = false, captureRev
     extraStats.healed_pixels += extra.pixels;
     if (extra.marks.length) extraStats.by_kind.patch = extra.marks.length;
   }
+  let dustMarks = [];
+  if (detectDust && dustMap) {
+    dustMarks = await filmDust.repairDust({ original: colors, repaired, mask, W, H, C, frame, tick,
+      probability: dustMap, fibreMap: options.fibreMap, polarity: dustPolarity,
+      sensitivity: settings.dustSensitivity ?? settings.sensitivity });
+    for (const mark of dustMarks) marks.push(mark);
+  }
   cancelled(options.signal);
   let railPixels = 0;
   for (const { points, offset } of twinRailPaths || []) {
@@ -354,7 +377,7 @@ async function processScan(image, options = {}, { reuseInput = false, captureRev
   // original before reusing it for the final, masked TIFF.
   const composed = composeMasked(image, repaired, mask, C, { out: reuseInput ? image.data : undefined, maskData, frame });
   let reviewDoubtful = scale.enlargeMarks(result.doubtful || [], k);
-  if (structurePixels || eyePixels || composed.framePixels) {
+  if (structurePixels || eyePixels || composed.framePixels || dustMarks.length) {
     if (composed.framePixels) keepFrameMarks(marks, frame, W, H);
     const accepted = marks.filter(mark => mark.verdict === 'defect');
     extraStats.by_kind = {};
@@ -370,6 +393,11 @@ async function processScan(image, options = {}, { reuseInput = false, captureRev
     extraStats.protected_frame_pixels = composed.framePixels;
     extraStats.protected_scene_pixels = structurePixels;
     extraStats.protected_eye_pixels = eyePixels;
+  }
+  if (dustMap) {
+    const added = dustMarks.filter(m => m.verdict === 'defect');
+    extraStats.v8_dust = added.length;
+    extraStats.v8_pixels = added.reduce((sum, m) => sum + m.area, 0);
   }
   extraStats.eyes_found = options.eyes?.length || 0;
   const stats = { ...result.stats, ...extraStats, changed_pixels: composed.changedPixels, total_seconds: Math.round((performance.now() - t0) / 100) / 10,
@@ -405,7 +433,8 @@ async function processFile(inputPath, outputRoot, options = {}, { captureReview 
   const timed = (promise, key) => promise.then(value => { timings[key] = since(began); return value; });
   const eyes = timed(options.eyes === undefined ? eyesIn(input, options.signal) : Promise.resolve(options.eyes), 'eyes_seconds');
   eyes.catch(() => {});
-  const fibreMap = timed(options.fibreMap === undefined ? fibreMapIn(input, options.signal) : Promise.resolve(options.fibreMap), 'fibre_map_seconds');
+  const needsMap = settings.detect.some(kind => kind === 'dust' || kind === 'fibers' || kind === 'patches');
+  const fibreMap = timed(needsMap && options.fibreMap === undefined ? fibreMapIn(input, options.signal) : Promise.resolve(options.fibreMap), 'fibre_map_seconds');
   const models = Promise.all([eyes, fibreMap]).then(([eyes, fibreMap]) => {
     timings.models_ready_seconds = since(began);
     return { eyes, fibreMap };
@@ -438,7 +467,22 @@ async function processFile(inputPath, outputRoot, options = {}, { captureReview 
   }
   const scanOptions = overlap ? options : { ...options, ...await models };
   const detectStart = performance.now();
-  const result = await processScan(image, scanOptions, { reuseInput: true, captureReview, modelInputs: overlap ? models : null });
+  let dustMap, dustStatus;
+  async function getDustMap(colors, C, polarity) {
+    const start = performance.now();
+    const reuse = options.cachedV8?.polarity === polarity;
+    const map = reuse ? await options.cachedV8.load() :
+      await filmDust.predict(colors, image.width, image.height, C, polarity, options.signal);
+    cancelled(options.signal);
+    dustMap = map?.length === image.width * image.height ? map : null;
+    dustStatus = { id: filmDust.modelID, polarity, status: !dustMap ? 'unavailable' : reuse ? 'cached' : 'predicted',
+      input: polarity === 'bright' ? 'complement-proxy' : 'normalized-samples' };
+    timings.v8_seconds = since(start);
+    return dustMap;
+  }
+  const result = await processScan(image, scanOptions, { reuseInput: true, captureReview, getDustMap,
+    modelInputs: overlap ? models : null });
+  if (dustStatus) result.stats.film_dust = dustStatus;
   timings.detect_seconds = since(detectStart);
   const { fibreMap: map } = await models;
   result.stats = { ...result.stats, timings };
@@ -459,6 +503,10 @@ async function processFile(inputPath, outputRoot, options = {}, { captureReview 
       paths.fibreMap = path.join(dir, 'fibre-map.u8');
       await writeAsset('fibreMap', Buffer.from(map.buffer, map.byteOffset, map.byteLength));
     }
+    if (digests && dustMap) {
+      paths.dustMap = path.join(dir, 'film-dust-v8.u8');
+      await writeAsset('dustMap', dustMap);
+    }
     const report = { version: require('./version.cjs'), upstream: UPSTREAM, source: input,
       image: { width: image.width, height: image.height, depth: image.depth, channels: image.channels, embedded_icc: Boolean(image.icc) },
       settings: optionsChecked(options), stats: result.stats, changed: result.changed,
@@ -477,7 +525,7 @@ async function processFile(inputPath, outputRoot, options = {}, { captureReview 
 
 async function requireWorkSpace(directory, image) {
   const { bavail, bsize } = await fs.statfs(directory, { bigint: true });
-  const bytes = BigInt(image.width * image.height * (image.channels * image.depth / 8 + 1));
+  const bytes = BigInt(image.width * image.height * (image.channels * image.depth / 8 + 3));
   if (bavail * bsize < bytes + 128n * 1024n * 1024n) {
     throw new Error('磁盘空间不足，无法写入修复图和蒙版。请释放缓存空间后重试。');
   }

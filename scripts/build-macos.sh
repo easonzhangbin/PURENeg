@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DIST_DIR="${DIST_DIR:-$PROJECT_DIR/dist/release-0.4.10}"
+DIST_DIR="${DIST_DIR:-$PROJECT_DIR/dist/release-0.4.11}"
 FINAL_APP_DIR="$DIST_DIR/PURE Neg.app"
 BUILD_DIR="$PROJECT_DIR/.build/macos"
 ICON_SOURCE="$PROJECT_DIR/assets/PURENeg.png"
@@ -142,6 +142,12 @@ swiftc -parse-as-library -swift-version 5 -O -target "$ARCH-apple-macos14.0" \
 rm -rf "$BUILD_DIR/FibreNet.mlmodelc"
 xcrun coremlcompiler compile "$PROJECT_DIR/macos/Models/FibreNet.mlpackage" "$BUILD_DIR" > /dev/null
 
+# PURE RGB fingerprints all files in vendor when it verifies a review.
+V8_DIR="$PROJECT_DIR/.build/vendor/film-dust-v8"
+mkdir -p "$V8_DIR"
+rm -rf "$V8_DIR/FilmDustV8.mlmodelc"
+xcrun coremlcompiler compile "$PROJECT_DIR/macos/Models/FilmDustV8.mlpackage" "$V8_DIR" > /dev/null
+
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources/runtime"
 cp -X "$BUILD_DIR/PURENeg" "$APP_DIR/Contents/MacOS/PURENeg"
 cp -X "$NODE_BINARY" "$APP_DIR/Contents/Resources/runtime/node"
@@ -154,6 +160,7 @@ chmod 755 "$APP_DIR/Contents/MacOS/PURENeg" "$APP_DIR/Contents/Resources/runtime
 cp -X "$PROJECT_DIR/package.json" "$APP_DIR/Contents/Resources/package.json"
 ditto --norsrc --noextattr --noqtn "$PROJECT_DIR/src" "$APP_DIR/Contents/Resources/src"
 ditto --norsrc --noextattr --noqtn "$PROJECT_DIR/vendor" "$APP_DIR/Contents/Resources/vendor"
+ditto --norsrc --noextattr --noqtn "$V8_DIR/FilmDustV8.mlmodelc" "$APP_DIR/Contents/Resources/vendor/film-dust-v8/FilmDustV8.mlmodelc"
 ditto --norsrc --noextattr --noqtn "$PROJECT_DIR/macos/Resources/en.lproj" "$APP_DIR/Contents/Resources/en.lproj"
 for document in README.md LICENSE THIRD_PARTY_NOTICES.md VALIDATION.md; do
   if [[ -f "$PROJECT_DIR/$document" ]]; then
@@ -173,8 +180,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>PURE Neg</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.4.10</string>
-  <key>CFBundleVersion</key><string>35</string>
+  <key>CFBundleShortVersionString</key><string>0.4.11</string>
+  <key>CFBundleVersion</key><string>36</string>
   <key>CFBundleIconFile</key><string>PURENeg</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSAppleEventsUsageDescription</key><string>PURE Neg 需要读取 Photoshop 当前文档的可见图像，用于在本机生成除尘预览。</string>
@@ -269,6 +276,7 @@ if [[ -n "$package_mode" ]]; then
   install -m 0755 "$LAUNCHER" "$package_dir/打开 PURE Neg.command"
   codesign --verify --deep --strict "$package_dir/PURE Neg.app"
   if [[ "$package_mode" == "release" ]]; then
+    "$NODE_BINARY" "$PROJECT_DIR/scripts/check-release.cjs" "$package_dir"
     # Sparkle expects the app at the root of the update archive.
     ditto -c -k --norsrc "$package_dir" "$STAGING_DIR/distribution.zip"
   else

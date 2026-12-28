@@ -1,4 +1,6 @@
 {
+  "v8 不可用，继续使用原除尘引擎": "v8 unavailable. Continuing with the original detector.",
+  "核对细尘与纤维置信图": "Checking the fine dust and fibre map",
   "读取 TIFF 扫描件": "Reading TIFF scan",
   "正在准备眼部保护和纤维检测模型": "Preparing eye protection and fibre detection",
   "正在定位眼部高光": "Locating eye catchlights",

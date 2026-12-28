@@ -23,3 +23,13 @@ The PURE Neg branding, support payment artwork, and the example photographs used
 ## Sparkle
 
 Updater-enabled macOS builds include Sparkle. Its license is bundled in the app's third-party licenses. [Sparkle source and license](https://github.com/sparkle-project/Sparkle)
+
+## Film Dust v8
+
+The supplemental detector is a Core ML conversion of [film-dust v0.8.0](https://github.com/gradusnikov/film-dust/releases/tag/v0.8.0)
+by Wojciech Gradkowski and contributors, obtained from [the tagged Hugging Face pack](https://huggingface.co/wgradkowski/film-dust/tree/v0.8.0).
+The [MIT license](vendor/film-dust-v8/LICENSE), [original manifest](vendor/film-dust-v8/dust-model.json) and
+[upstream training data notices](vendor/film-dust-v8/THIRD_PARTY_LICENSES.md) accompany the model.
+The colour branch inherits training with shapes from FILM-AA. See D. Ivanova, J. Williamson and P. Henderson,
+[Simulating analogue film damage to analyse and improve artefact restoration on high-resolution scans](https://doi.org/10.1111/cgf.14749), Computer Graphics Forum 42(2), 2023.
+No training images or ONNX Runtime are bundled.

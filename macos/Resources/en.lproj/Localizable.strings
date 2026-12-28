@@ -91,6 +91,7 @@
 "启动 / 连接 PhotoCraft" = "Launch / Connect to PhotoCraft";
 "选择图像…" = "Choose Photos…";
 "更改…" = "Change…";
+"勾选灰尘或纤维时，Film Dust v8 会辅助检测。已反相的负片使用反色近似，请复核细节。" = "Film Dust v8 assists with dust and fibre detection. Inverted scans use an approximate transmission image. Check fine detail.";
 "可单独或组合勾选。" = "Select any combination.";
 "检测并预览" = "Scan & Preview";
 "显示结果" = "Show Results";

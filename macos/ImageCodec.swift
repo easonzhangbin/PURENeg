@@ -292,6 +292,105 @@ private func fibreMap(in image: CGImage, to output: URL) throws {
     try Data(map).write(to: output, options: .atomic)
 }
 
+// film-dust v0.8.0 (Gradkowski et al.). Stream the decoded, interleaved UInt16
+// scan from the engine. No second TIFF decode or colour conversion. Only the
+// working input to the model is complemented for already inverted negatives.
+private func filmDustMap(_ args: [String], to output: URL) throws {
+    guard let w = Int(args[3]), let h = Int(args[4]), let c = Int(args[5]),
+          (1...300_000_000).contains(h), w > 0, w <= 300_000_000 / h, c == 1 || c == 3,
+          ["bright", "dark"].contains(args[1]) else { throw CodecError("除尘模型输入无效。") }
+    let inverted = args[1] == "bright"
+    let root = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    let model = try MLModel(contentsOf: root.appendingPathComponent("vendor/film-dust-v8/FilmDustV8.mlmodelc"))
+    let tile = 512, overlap = 64, plane = tile * tile
+    let input = try MLMultiArray(shape: [1, 3, 512, 512], dataType: .float32)
+    let pixels = input.dataPointer.bindMemory(to: Float.self, capacity: 3 * plane)
+    let provider = try MLDictionaryFeatureProvider(dictionary: ["rgb": input])
+
+    // Match the upstream tiler, including the shifted last tile and mirrored small scans.
+    func offsets(_ n: Int) -> [Int] {
+        let last = max(0, n - tile)
+        return Array(stride(from: 0, to: last, by: tile - overlap)) + [last]
+    }
+    func mirror(_ i: Int, _ n: Int) -> Int {
+        if i < n || n == 1 { return n == 1 ? 0 : i }
+        let period = 2 * (n - 1), p = i % period
+        return min(p, period - p)
+    }
+    func weight(_ start: Int, _ i: Int, _ n: Int) -> Float {
+        let left = start > 0 ? i + 1 : tile
+        let right = start + tile < n ? tile - i : tile
+        return min(1, Float(min(left, right)) / Float(overlap + 1))
+    }
+    let xs = offsets(w), ys = offsets(h), rows = min(h, tile)
+    var samples = [UInt16](repeating: 0, count: rows * w * c)
+    var sums = [Float](repeating: 0, count: rows * w), weights = sums
+    var map = [UInt8](repeating: 0, count: w * h)
+    var filled = 0
+    for (index, ty) in ys.enumerated() {
+        let end = min(h, ty + tile)
+        // Ring buffer. Rows shared by adjacent tiles stay in memory.
+        while filled < end {
+            let row = filled % rows, count = min(rows - row, end - filled)
+            try samples.withUnsafeMutableBytes { bytes in
+                var offset = row * w * c * 2
+                let limit = offset + count * w * c * 2
+                while offset < limit {
+                    let n = Darwin.read(STDIN_FILENO, bytes.baseAddress! + offset, limit - offset)
+                    if n < 0 && errno == EINTR { continue }
+                    guard n > 0 else { throw CodecError("除尘模型输入不完整。") }
+                    offset += n
+                }
+            }
+            filled += count
+        }
+        for tx in xs {
+            try autoreleasepool {
+                let columns = (0..<tile).map { mirror(tx + $0, w) * c }
+                for y in 0..<tile {
+                    let base = (mirror(ty + y, h) % rows) * w * c
+                    for x in 0..<tile {
+                        let src = base + columns[x], dst = y * tile + x
+                        for channel in 0..<3 {
+                            let sample = samples[src + (c == 1 ? 0 : channel)]
+                            pixels[channel * plane + dst] = Float(inverted ? 65535 - sample : sample) / 65535
+                        }
+                    }
+                }
+                let prediction = try model.prediction(from: provider)
+                guard let prob = prediction.featureValue(for: "confidence")?.multiArrayValue,
+                      prob.dataType == .float32, prob.shape == [1, 1, 512, 512] else {
+                    throw CodecError("除尘模型输出无效。")
+                }
+                let p = prob.dataPointer.assumingMemoryBound(to: Float.self)
+                let dy = prob.strides[2].intValue, dx = prob.strides[3].intValue
+                let wx = (0..<tile).map { weight(tx, $0, w) }
+                for y in 0..<(end - ty) {
+                    let base = ((ty + y) % rows) * w + tx, wy = weight(ty, y, h)
+                    for x in 0..<min(tile, w - tx) {
+                        let a = wx[x] * wy, value = p[y * dy + x * dx]
+                        guard value.isFinite else { throw CodecError("除尘置信度无效。") }
+                        sums[base + x] += a * value
+                        weights[base + x] += a
+                    }
+                }
+            }
+        }
+        let next = index + 1 < ys.count ? ys[index + 1] : h
+        for y in ty..<next {
+            let base = (y % rows) * w
+            for x in 0..<w {
+                let i = base + x
+                map[y * w + x] = UInt8(clamping: Int((255 * sums[i] / weights[i]).rounded()))
+                sums[i] = 0
+                weights[i] = 0
+            }
+        }
+    }
+    try Data(map).write(to: output, options: .atomic)
+}
+
 @main
 private struct ImageCodec {
     static func main() {
@@ -329,6 +428,8 @@ private struct ImageCodec {
                                quality: quality, lzw: options["compression"] == "lzw")
             case ("eyes", 3):
                 try findEyes(in: ImageFile(input, type: .tiff).image, to: output)
+            case ("dustmap", 6):
+                try filmDustMap(args, to: output)
             case ("fibremap", 3):
                 try fibreMap(in: ImageFile(input, type: .tiff).image, to: output)
             default: throw usage

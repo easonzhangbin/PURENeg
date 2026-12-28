@@ -2291,7 +2291,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let title = kind == .patches ? L10n.text("斑块（试验）") : kind.label
         return (kind: kind, checkbox: NSButton(checkboxWithTitle: title, target: nil, action: nil))
     }
-    private let detectionHint = NSTextField(labelWithString: L10n.text("可单独或组合勾选。"))
+    private let detectionHint = NSTextField(labelWithString: "FibreNet + v8")
     private let startButton = PrimaryActionButton(title: L10n.text("直接开始除尘"), target: nil, action: nil)
     private let openLightTableButton = PrimaryActionButton(title: L10n.text("打开观片台"), target: nil, action: nil)
     private lazy var openLightTableControl = StudioStyle.actionControl(openLightTableButton)
@@ -2675,6 +2675,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             detector.checkbox.target = self
             detector.checkbox.action = #selector(updateDetectionAvailability)
         }
+        detectionHint.toolTip = L10n.text("勾选灰尘或纤维时，Film Dust v8 会辅助检测。已反相的负片使用反色近似，请复核细节。")
         detectionHint.font = .systemFont(ofSize: 11)
         detectionHint.textColor = StudioStyle.secondaryText
         let polarityGlass = StudioStyle.glassControl(polarity)
@@ -2770,7 +2771,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     @objc private func updateDetectionAvailability() {
         let hasSelection = !selectedDetectors.isEmpty
         startButton.isEnabled = process == nil && !importingPhotoshop && reviewController == nil && batch == nil && hasSelection
-        detectionHint.stringValue = hasSelection ? L10n.text("可单独或组合勾选。") : L10n.text("请至少勾选一项。")
+        let usesV8 = selectedDetectors.contains("dust") || selectedDetectors.contains("fibers")
+        detectionHint.stringValue = usesV8 ? "FibreNet + v8" : (hasSelection ? L10n.text("可单独或组合勾选。") : L10n.text("请至少勾选一项。"))
         detectionHint.textColor = hasSelection ? StudioStyle.secondaryText : .labelColor
     }
 

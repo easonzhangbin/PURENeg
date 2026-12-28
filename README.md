@@ -16,7 +16,19 @@ Apple 芯片 Mac，macOS 14 或更新版本。 · Requires an Apple silicon Mac 
 
 [源码与构建 / Source and build](#源码与构建--source-and-build) · [技术内核与开源项目 / Engine and open-source credits](#技术内核与开源项目--engine-and-open-source-credits) · [支持 / Support PURE Neg](SUPPORT.md)
 
-## 最新版本 0.4.10 · What's new in 0.4.10
+## 最新版本 0.4.11 · Software dust removal
+
+勾选灰尘或纤维后，原有检测与 FibreNet 会结合 [Film Dust v8](https://huggingface.co/wgradkowski/film-dust/tree/v0.8.0) 的置信图。新模型以反相前的线性透射图为训练输入。对已反相照片，程序用反色近似透射信号，建议放大核对高光和细节。关闭灰尘和纤维后跳过 v8。
+
+Dust and fibre detection now use Film Dust v8 alongside the original detector and FibreNet. The model expects linear transmission. Inverted scans use a complement approximation. Review highlights and fine detail at full size. The model runs locally and its map is separate from the FibreNet training data.
+
+**PURE RGB 用户请注意。** 更新前请先完成手头的审核并保留旧版。PURE RGB 会核对引擎文件，旧审核在升级后可能需要重新检测。
+
+**For PURE RGB users.** Finish pending reviews and keep a copy of the previous version. PURE RGB checks the engine files, so older reviews may require a new detection pass after upgrading.
+
+[验证记录 / Validation](docs/validation-0.4.11.md)
+
+## 0.4.10
 
 - **记住画笔半径。** 画笔和橡皮擦沿用上次使用的半径。滑块与 `[`、`]` 快捷键的调整均会保存，切换照片、重开审核或重启应用后仍可使用。
 - **加快返回审核。** 同一批次中，返回已有可用修复预览的照片时，复用修复图和蒙版，减少重复计算。
@@ -106,6 +118,7 @@ The macOS interface uses AppKit and SwiftUI. Detection, review, and export run l
 ## 技术内核与开源项目 · Engine and open-source credits
 
 - **FibreNet（PURE Neg 自有）**。纤维识别模型由 PURE Neg 用作者修过的扫描训练，随应用以 Core ML 格式分发，在本机运行。 PURE Neg’s own fiber model, trained on the author’s corrected scans and shipped as a Core ML model that runs on device.
+- **[Film Dust v8](https://github.com/gradusnikov/film-dust/releases/tag/v0.8.0)**。Wojciech Gradkowski 及贡献者开发的辅助检测模型。PURE Neg 将该模型转换为 Core ML，在本机生成置信图。 The auxiliary detector by Wojciech Gradkowski and contributors runs locally as a Core ML model. [来源和许可 / Credits and license](THIRD_PARTY_NOTICES.md)
 - **film-dust**。自动检测与修补基于 Magnus Holmes 的 MIT 项目。PURE Neg 在原始像素上补充划痕检测和纤维追踪，并实现观片台、点位审核、蒙版修整与批量导出。 PURE Neg extends Magnus Holmes’s detection and repair engine with full-resolution scratch and fiber detection, a light table, spot review, mask editing, and batch export. [基准提交 / Upstream commit `fcf68d6`](https://github.com/magholmes/film-dust/commit/fcf68d6c6a77e4373db28f878c7f80f7b8934f3f)
 - **scikit-image**。film-dust 的骨架细化查表方法参考了该项目的实现。 film-dust’s lookup-based skeleton thinning draws on this project. [项目主页 / Project site](https://scikit-image.org/)
 - **Torchvision**。按 film-dust 的上游说明，其场景判断模型基于 MobileNetV3-small ImageNet 权重。 The upstream scene classifier uses MobileNetV3-small ImageNet weights. [模型文档 / Model documentation](https://docs.pytorch.org/vision/stable/models/generated/torchvision.models.mobilenet_v3_small.html)
@@ -115,7 +128,7 @@ The macOS interface uses AppKit and SwiftUI. Detection, review, and export run l
 
 The source code is MIT licensed. The artwork, payment QR code, and sample photos retain their own rights and attribution. [项目许可 / License](LICENSE) · [第三方许可 / Third-party notices](THIRD_PARTY_NOTICES.md) · [上游声明 / Upstream notices](vendor/film-dust/NOTICES.txt)
 
-[macos-installer]: https://github.com/easonzhangbin/PURENeg/releases/download/v0.4.10/PURE-Neg-0.4.10-macos-arm64.zip
+[macos-installer]: https://github.com/easonzhangbin/PURENeg/releases/download/v0.4.11/PURE-Neg-0.4.11-macos-arm64.zip
 
 ## 安装与使用指南 · Installation and help
 

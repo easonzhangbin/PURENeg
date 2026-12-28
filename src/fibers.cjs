@@ -569,7 +569,7 @@ function footprint(points, w, h, x0, y0, W, mask) {
 }
 
 async function enhanceFibers({ original, repaired, mask, W, H, C, marks, polarity = 'auto', sensitivity = 1,
-  frame = null, imageSeeds = true, probability = null, curl = 1, softness = 1, protectedLines = [], eyes = [], tick = async () => {} }) {
+  frame = null, imageSeeds = true, probability = null, dustMap = null, dustPolarity, curl = 1, softness = 1, protectedLines = [], eyes = [], tick = async () => {} }) {
   // [Claude 2026-11-09] User controls, 0.5-2 (1 = the tested defaults). curl: how curled and how
   // short a track may be; softness: how wide (soft) a line may be, here and in the direct repair.
   curl = Number.isFinite(curl) ? Math.min(2, Math.max(0.5, curl)) : 1;
@@ -590,6 +590,8 @@ async function enhanceFibers({ original, repaired, mask, W, H, C, marks, polarit
     await tick();
     seeds.push(...ridgeSeeds({ original, W, H, C, signs, frame }));
     if (probability && probability.length === W * H) seeds.push(...learnedSeeds(probability, W, H, signs, frame));
+    // Extra starting points only. Keep FibreNet's calibrated direct repairs and training scores separate.
+    if (dustMap) seeds.push(...learnedSeeds(dustMap, W, H, [dustPolarity === 'dark' ? -1 : 1], frame));
   }
   const found = [];
   let pixels = 0;
